@@ -13,7 +13,7 @@ describe('package version', () => {
 
   it('walks past unrelated package.json files to our own', () => {
     const root = mkdtempSync(join(tmpdir(), 'imap-mcp-version-'));
-    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'imap-mcp-server', version: '9.8.7' }));
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: '@sintergica/imap-mcp-server', version: '9.8.7' }));
     const nested = join(root, 'dist', 'web');
     mkdirSync(nested, { recursive: true });
     writeFileSync(join(root, 'dist', 'package.json'), JSON.stringify({ type: 'module' }));

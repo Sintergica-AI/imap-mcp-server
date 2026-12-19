@@ -4,6 +4,12 @@
 
 A powerful Model Context Protocol (MCP) server that provides seamless IMAP email integration with secure account management and connection pooling.
 
+> **Sintergica fork.** This is `@sintergica/imap-mcp-server`, a fork of
+> [nikolausm/imap-mcp-server](https://github.com/nikolausm/imap-mcp-server).
+> It adds one thing: a whole account can come from environment variables, with
+> no setup wizard and no `accounts.json`. See
+> [Account from Environment Variables](#account-from-environment-variables).
+
 ## Features
 
 - 🔐 **Secure Account Management**: Encrypted credential storage with AES-256 encryption
@@ -149,6 +155,48 @@ and prefer the SSH tunnel otherwise.
 | `IMAP_MCP_BIND` | `127.0.0.1` | Address the wizard binds to (`--host` takes precedence) |
 | `IMAP_MCP_WIZARD_TOKEN` | random per start | Access token when bound beyond loopback |
 | `PORT` | `3000` | Port for `npm run web` (`imap-setup` uses `--port`) |
+
+### Account from Environment Variables
+
+An MCP client that can only fill in environment variables (a connect form, a
+marketplace listing) can configure the whole account with them:
+
+| Variable | Required | Meaning |
+| --- | --- | --- |
+| `IMAP_MCP_EMAIL` | yes | Email address. It is also the login unless `IMAP_MCP_USERNAME` is set. |
+| `IMAP_MCP_PASSWORD` | yes | Password or app password, used for IMAP and SMTP. |
+| `IMAP_MCP_IMAP_SERVER` | yes | `host` or `host:port`. Port 993 (the default) uses TLS; any other port uses STARTTLS when the server offers it. |
+| `IMAP_MCP_SMTP_SERVER` | no | `host` or `host:port`. Port 465 (the default) uses TLS; any other port requires STARTTLS. Without it the account cannot send. |
+| `IMAP_MCP_USERNAME` | no | Login, when it is not the email address. |
+| `IMAP_MCP_ACCOUNT_NAME` | no | Name shown by `imap_list_accounts`. Default `Email`. |
+
+When `IMAP_MCP_EMAIL`, `IMAP_MCP_PASSWORD`, `IMAP_MCP_IMAP_SERVER` or
+`IMAP_MCP_SMTP_SERVER` is set:
+
+- The server serves only that account, with the id `env`. It does not read
+  `~/.imap-mcp/accounts.json`, and it writes nothing under `~/.imap-mcp`: the
+  encryption key for the in-memory password lives only as long as the process.
+- `imap_add_account`, `imap_update_account` and `imap_remove_account` answer
+  with an error. Change the variables and restart the server instead.
+- The variables are removed from `process.env` at startup.
+- A missing required variable stops the server with a message that names it.
+
+```json
+{
+  "mcpServers": {
+    "email": {
+      "command": "npx",
+      "args": ["-y", "@sintergica/imap-mcp-server"],
+      "env": {
+        "IMAP_MCP_EMAIL": "agent@example.com",
+        "IMAP_MCP_PASSWORD": "app-password",
+        "IMAP_MCP_IMAP_SERVER": "imap.example.com",
+        "IMAP_MCP_SMTP_SERVER": "smtp.example.com"
+      }
+    }
+  }
+}
+```
 
 ### Overriding Credentials via Environment Variables
 
