@@ -5,24 +5,70 @@ import os from 'os';
 import crypto from 'crypto';
 import { ImapAccount } from '../types/index.js';
 import { ENV_CREDENTIAL_SUFFIXES, envVarName } from '../utils/env-credentials.js';
+import { envAccountVariableNames, readEnvAccount } from '../utils/env-account.js';
 
 export class AccountManager {
   private configPath: string;
   private accounts: Map<string, ImapAccount> = new Map();
   private encryptionKey: string;
   private capturedEnvOverrides: Map<string, string> = new Map();
+  /**
+   * Set when the whole account comes from IMAP_MCP_EMAIL and its siblings (see
+   * `utils/env-account.ts`). The server then serves only that account, reads
+   * and writes nothing under ~/.imap-mcp, and refuses to add, change or remove
+   * accounts.
+   */
+  private envAccount?: ImapAccount;
 
   private static readonly ENV_OVERRIDE_PATTERN =
     /^IMAP_MCP_ACCOUNT_.+_(?:IMAP|SMTP)_(?:USERNAME|PASSWORD)$/;
 
   constructor() {
     this.configPath = path.join(os.homedir(), '.imap-mcp', 'accounts.json');
+    const envAccount = this.captureEnvAccount();
+    if (envAccount) {
+      // Nothing touches the disk: the key lives only as long as the process.
+      this.encryptionKey = crypto.randomBytes(32).toString('hex');
+      this.envAccount = {
+        ...envAccount,
+        password: this.encrypt(envAccount.password),
+      };
+      this.accounts.set(envAccount.id, this.envAccount);
+      return;
+    }
     this.encryptionKey = this.getOrCreateEncryptionKey();
     this.captureEnvOverrides();
     this.loadAccountsSync();
   }
 
+  /** True when the account comes from environment variables. */
+  isEnvAccountMode(): boolean {
+    return this.envAccount !== undefined;
+  }
+
+  /**
+   * Read the env account and remove its variables from `process.env`, so the
+   * password does not linger where child processes could inherit it.
+   */
+  private captureEnvAccount(): ImapAccount | undefined {
+    const snapshot = { ...process.env };
+    for (const name of envAccountVariableNames()) {
+      delete process.env[name];
+    }
+    return readEnvAccount(snapshot);
+  }
+
+  private refuseInEnvMode(): void {
+    if (this.envAccount) {
+      throw new Error(
+        'This server uses the account set by environment variables (IMAP_MCP_EMAIL and the others). ' +
+        'Accounts cannot be added, changed or removed here; change the variables and restart the server.'
+      );
+    }
+  }
+
   async addAccount(account: Omit<ImapAccount, 'id'>): Promise<ImapAccount> {
+    this.refuseInEnvMode();
     const id = crypto.randomUUID();
     const newAccount: ImapAccount = {
       ...account,
@@ -46,6 +92,7 @@ export class AccountManager {
 
 
   async removeAccount(id: string): Promise<void> {
+    this.refuseInEnvMode();
     if (!this.accounts.has(id)) {
       throw new Error(`Account ${id} not found`);
     }
@@ -55,6 +102,7 @@ export class AccountManager {
   }
 
   async updateAccount(id: string, updates: Partial<Omit<ImapAccount, 'id'>>): Promise<ImapAccount> {
+    this.refuseInEnvMode();
     const existingAccount = this.accounts.get(id);
     if (!existingAccount) {
       throw new Error(`Account with id ${id} not found`);
@@ -289,6 +337,7 @@ export class AccountManager {
   }
 
   private loadAccountsSync(): void {
+    if (this.envAccount) return;
     try {
       const data = readFileSync(this.configPath, 'utf-8');
       const accounts = JSON.parse(data) as ImapAccount[];
@@ -306,6 +355,7 @@ export class AccountManager {
   }
 
   private async saveAccounts(): Promise<void> {
+    this.refuseInEnvMode();
     const dir = path.dirname(this.configPath);
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
 

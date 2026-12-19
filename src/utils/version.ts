@@ -15,7 +15,7 @@ import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 
-const PACKAGE_NAME = 'imap-mcp-server';
+const PACKAGE_NAME = '@sintergica/imap-mcp-server';
 
 export function findPackageVersion(startDir: string): string {
   let dir = startDir;
